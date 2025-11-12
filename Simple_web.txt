@@ -1,0 +1,148 @@
+!pip install beautifulsoup4 flask nest-asyncio pyngrok
+
+import os
+
+site_dir = '/content/static_site/'
+os.makedirs(site_dir, exist_ok=True)
+
+html1 = """<html><head><title>Python Tutorial</title></head>
+<body><h1>Welcome to Python</h1><p>Python is a programming language.</p></body></html>"""
+
+html2 = """<html><head><title>Search Engine</title></head>
+<body><h1>Building Search</h1><p>This is a simple search engine demo.</p></body></html>"""
+
+with open(os.path.join(site_dir, 'page1.html'), 'w') as f:
+    f.write(html1)
+with open(os.path.join(site_dir, 'page2.html'), 'w') as f:
+    f.write(html2)
+
+print("Sample HTML files created in:", site_dir)
+print("Contents:", os.listdir(site_dir))
+
+
+
+import re
+from bs4 import BeautifulSoup
+
+STOPWORDS = {'the', 'is', 'and', 'a', 'to', 'of', 'it'}
+
+def tokenize(text):
+    tokens = re.findall(r'\b\w+\b', text.lower())
+    return [t for t in tokens if t not in STOPWORDS]
+
+def extract_from_html(path):
+    with open(path, encoding='utf-8') as f:
+        soup = BeautifulSoup(f, 'html.parser')
+    title = soup.title.string if soup.title else ''
+    body = soup.get_text(separator=' ')
+    tokens = tokenize(title + ' ' + body)
+    return {'title': title, 'tokens': tokens, 'path': path}
+
+docs = {}
+for i, fname in enumerate(sorted(os.listdir('static_site'))):
+    if fname.endswith('.html'):
+        info = extract_from_html(os.path.join('static_site', fname))
+        docs[f'doc_{i}'] = info
+
+
+for doc_id, info in docs.items():
+    print(f"{doc_id}: title='{info['title']}', tokens={info['tokens']}")
+
+
+
+from collections import defaultdict
+inv_index = defaultdict(lambda: defaultdict(int)) 
+
+for doc_id, info in docs.items():
+    for term in info['tokens']:
+        inv_index[term][doc_id] += 1
+
+
+inv_index = {term: dict(postings) for term, postings in inv_index.items()}
+print("Inverted Index:")
+for term, postings in inv_index.items():
+    print(f" {term}: {postings}")
+
+
+
+import math
+from collections import defaultdict
+
+N = len(docs) 
+
+idf = {}
+for term, postings in inv_index.items():
+    df = len(postings)
+    idf[term] = math.log((N + 1) / (df + 1)) + 1 
+
+def search(query, top_k=3):
+    q_terms = [t for t in re.findall(r'\b\w+\b', query.lower()) if t not in STOPWORDS]
+    scores = defaultdict(float)
+    for term in q_terms:
+        if term in inv_index:
+            for doc_id, tf in inv_index[term].items():
+                tf_weight = 1 + math.log(tf) 
+                scores[doc_id] += tf_weight * idf.get(term, 0)
+    ranked = sorted(scores.items(), key=lambda x: x[1], reverse=True)
+    results = []
+    for doc_id, score in ranked[:top_k]:
+        results.append({
+            'doc_id': doc_id,
+            'title': docs[doc_id]['title'],
+            'score': round(score, 3),
+            'path': docs[doc_id]['path']
+        })
+    return results
+
+print("Query: 'python'")
+print(search("python"))
+print("Query: 'search engine'")
+print(search("search engine"))
+
+
+
+!pip install gradio
+
+import gradio as gr
+import re
+
+
+def format_results(query):
+    results = search(query, top_k=5)
+    if not results:
+        return f"No results for '{query}'"
+    out = []
+    q_terms = [t for t in re.findall(r'\b\w+\b', query.lower()) if t not in STOPWORDS]
+    for r in results:
+        snippet = ""
+        try:
+            with open(r['path'], encoding='utf-8', errors='ignore') as f:
+                text = f.read().replace('\n', ' ')
+                for term in set(q_terms):
+                    pattern = re.compile(rf'(?i)\b({re.escape(term)})\b')
+                    text = pattern.sub(r'**\1**', text)
+                snippet = text[:250] + '...'
+        except:
+            snippet = ''
+        out.append({
+            "Title": r['title'] or r['doc_id'],
+            "Score": r['score'],
+            "Snippet": snippet,
+            "Path": r['path']
+        })
+    display = ""
+    for item in out:
+        display += f"**{item['Title']}** (score: {item['Score']})\n"
+        display += f"{item['Snippet']}\n"
+        display += f"Path: {item['Path']}\n\n"
+    return display
+
+with gr.Blocks() as demo:
+    gr.Markdown("## Simple Static-Site Search Engine")
+    query_in = gr.Textbox(label="Query", placeholder="Type something like 'python' or 'search engine'")
+    output = gr.Markdown()
+    query_in.submit(lambda q: format_results(q), inputs=query_in, outputs=output)
+    search_btn = gr.Button("Search")
+    search_btn.click(lambda q: format_results(q), inputs=query_in, outputs=output)
+
+demo.launch(share=True)

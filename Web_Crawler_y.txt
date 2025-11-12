@@ -1,0 +1,14 @@
+from bs4 import BeautifulSoup
+import requests
+
+url = "https://books.toscrape.com/"   
+page = requests.get(url)
+soup = BeautifulSoup(page.text, "html.parser")
+
+products = soup.find_all("article", class_="product_pod")
+
+for product in products:
+    name = product.h3.a["title"]
+    price = product.find("p", class_="price_color").text
+    link = "https://books.toscrape.com/" + product.h3.a["href"]
+    print(f"Name: {name}\nPrice: {price}\nLink: {link}\n")

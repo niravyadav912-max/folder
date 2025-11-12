@@ -1,0 +1,43 @@
+import os
+import string
+
+
+folder = "inverted"   
+files = [f for f in os.listdir(folder) if f.endswith('.txt')]
+
+
+inverted_index = {}
+
+for file in files:
+    with open(os.path.join(folder, file), 'r', encoding='utf-8') as f:
+        text = f.read().lower()
+        # Remove punctuation
+        for p in string.punctuation:
+            text = text.replace(p, " ")
+        words = text.split()
+
+       
+        for word in set(words):   
+            if word not in inverted_index:
+                inverted_index[word] = [file]
+            else:
+                inverted_index[word].append(file)
+
+print("✅ Inverted Index created successfully!")
+print("-" * 70)
+
+
+for term, docs in list(inverted_index.items())[:10]:  
+    print(f"{term} --> {docs}")
+
+print("-" * 70)
+
+
+query = input("Enter a query term: ").lower().strip()
+
+if query in inverted_index:
+    print(f"Documents containing '{query}':")
+    for doc in inverted_index[query]:
+        print(f" - {doc}")
+else:
+    print(f"No documents found containing the term '{query}'.")
